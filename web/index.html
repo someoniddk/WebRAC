@@ -232,7 +232,7 @@
               <option value="custom">Custom</option>
             </select>
           </label>
-          <p class="setting-hint">Low power uses 320p, 30 FPS, no anti-aliasing, very-near detail, no shadows, and standard WebGPU limits. It is selected by default on a fresh Chromebook setup. Custom lets you adjust options separately.</p>
+          <p class="setting-hint">Low power uses 320p, 30 FPS, no anti-aliasing, very-near detail, no shadows, adapter-supported WebGPU features, and a memory-focused allocation hint. It is selected by default on a fresh Chromebook setup.</p>
           <label class="setting"><span>Anti-aliasing</span>
             <select id="set-aa">
               <option value="original">Original</option>
@@ -313,10 +313,11 @@
           <label class="setting"><span>WebGPU compatibility</span>
             <select id="set-webgpu-mode">
               <option value="auto">Automatic</option>
+              <option value="auto-low-power">Automatic (low memory)</option>
               <option value="standard">Standard WebGPU</option>
             </select>
           </label>
-          <p class="setting-hint">Standard WebGPU avoids optional, hardware-specific features. Try it on older integrated graphics if the picture turns black.</p>
+          <p class="setting-hint">Automatic uses features supported by the selected GPU. Automatic (low memory) keeps those features with memory-focused allocations. Standard disables optional features for compatibility.</p>
           <label class="setting"><span>FPS limit</span>
             <select id="set-fps-limit">
               <option value="0">Off</option>

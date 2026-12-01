@@ -555,7 +555,7 @@ const LOW_POWER_PROFILE = Object.freeze({
   fpsLimit: "30",
   culling: "on",
   lowLatency: "off",
-  webGpuMode: "standard",
+  webGpuMode: "auto-low-power",
 });
 const DEFAULTS = Object.freeze({
   preset: "original",
@@ -597,7 +597,7 @@ const ALLOWED = Object.freeze({
   fpsLimit: ["0", "30", "60", "80", "100", "120", "144", "165", "200", "240", "300", "360", "480"],
   culling: ["on", "off"],
   lowLatency: ["off", "on"],
-  webGpuMode: ["auto", "standard"],
+  webGpuMode: ["auto", "auto-low-power", "standard"],
   mouseEnabled: ["on", "off"],
   mouseSensitivity: ["0.5", "0.75", "1", "1.25", "1.5", "2", "3", "4"],
   startMode: ["front-end", "level"],
@@ -637,8 +637,11 @@ function loadSettings() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const loaded = sanitizeSettings(JSON.parse(raw));
-      // Existing Chromebook profile saves predate the more aggressive Very near option.
-      if (loaded.preset === "low-power" && loaded.detail === "near") loaded.detail = LOW_POWER_PROFILE.detail;
+      // Existing Chromebook profile saves predate the more aggressive low-power settings.
+      if (loaded.preset === "low-power") {
+        if (loaded.detail === "near") loaded.detail = LOW_POWER_PROFILE.detail;
+        if (loaded.webGpuMode === "standard") loaded.webGpuMode = LOW_POWER_PROFILE.webGpuMode;
+      }
       return loaded;
     }
   } catch (e) {
@@ -992,7 +995,7 @@ async function collectWebGpuDiagnostics() {
         description: adapterInfo.description || "",
       };
     });
-    const limitNames = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxBindGroups", "maxSampledTexturesPerShaderStage", "maxComputeWorkgroupsPerDimension"];
+    const limitNames = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxBindGroups", "maxSampledTexturesPerShaderStage", "maxStorageBuffersPerShaderStage", "maxStorageTexturesPerShaderStage", "maxComputeWorkgroupStorageSize", "maxComputeWorkgroupSizeX", "maxComputeWorkgroupsPerDimension"];
     return {
       available: true,
       adapterFound: true,
@@ -1188,7 +1191,7 @@ function showRendererFailure() {
   status.querySelector("h1").textContent = "WebRAC stopped rendering";
   const deviceLost = window.__reracLogs.some((entry) => /Caught DeviceLost|renderer stopped after DeviceLost/i.test(entry.text));
   statusText.textContent = deviceLost
-    ? "The graphics driver reset while submitting a frame. Use the Chromebook / Low power profile, then restart the game. Save a diagnostic report if it happens again."
+    ? "The graphics driver reset while submitting a frame. WebRAC stopped to avoid reusing invalid GPU resources. Save this diagnostic report before restarting."
     : "The graphics renderer stopped. The error details below can help identify the Chromebook GPU issue.";
   statusLog.textContent = window.__reracLogs
     .filter((entry) => entry.level === "error" || /renderer|device|adapter|wgpu/i.test(entry.text))

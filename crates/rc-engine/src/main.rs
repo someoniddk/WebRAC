@@ -120,7 +120,7 @@ use bevy::prelude::*;
 use bevy::render::settings::{MemoryHints, PowerPreference, RenderCreation, WgpuFeatures, WgpuSettings, WgpuSettingsPriority};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 #[cfg(target_arch = "wasm32")]
-use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
+use bevy::render::error_handler::{RenderError, RenderErrorHandler, RenderErrorPolicy};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -159,6 +159,7 @@ fn run() -> anyhow::Result<()> {
     let index = level_load::level_index();
     let low_latency = crate::web::var("RC_LOW_LATENCY").is_some_and(|v| v.trim() == "1");
     let webgpu_compat = crate::web::var("RC_WEBGPU_MODE").is_some_and(|v| v.trim() == "standard");
+    let webgpu_low_memory = crate::web::var("RC_WEBGPU_MODE").is_some_and(|v| v.trim() == "auto-low-power");
     // The one level load (the boot's and every runtime level change's, crate::level_switch): the level data, the loader's
     // ship and the load-time update pass (crate::moby_spawn; RC_SPAWN_RULES=0 skips it), the fog zones and the
     // underwater test (crate::fog_state).
@@ -177,7 +178,13 @@ fn run() -> anyhow::Result<()> {
     println!("{}", fly_cam::CONTROLS);
 
     let mut app = App::new();
-    let gpu_settings = if webgpu_compat { standard_webgpu_settings() } else { WgpuSettings::default() };
+    let gpu_settings = if webgpu_compat {
+        standard_webgpu_settings()
+    } else if webgpu_low_memory {
+        low_memory_webgpu_settings()
+    } else {
+        WgpuSettings::default()
+    };
     let default_plugins = DefaultPlugins
             .set(bevy::render::RenderPlugin {
                 render_creation: RenderCreation::Automatic(Box::new(gpu_settings)),
@@ -318,8 +325,7 @@ fn run() -> anyhow::Result<()> {
 
 fn ms(d: Duration) -> f64 { d.as_secs_f64() * 1e3 }
 
-/// The Chromebook profile stays within standard WebGPU features and limits. This avoids depending on optional
-/// adapter-specific features advertised by older integrated GPUs.
+/// Strict compatibility mode: avoid optional adapter-specific features and limits.
 fn standard_webgpu_settings() -> WgpuSettings {
     let mut settings = WgpuSettings::default();
     settings.priority = WgpuSettingsPriority::WebGPU;
@@ -330,15 +336,21 @@ fn standard_webgpu_settings() -> WgpuSettings {
     settings
 }
 
+/// Use only features reported by the selected adapter, with low-power and memory-use hints. Functionality priority
+/// lets Bevy use available preprocessing paths without requesting features that the adapter does not support.
+fn low_memory_webgpu_settings() -> WgpuSettings {
+    let mut settings = WgpuSettings::default();
+    settings.priority = WgpuSettingsPriority::Functionality;
+    settings.power_preference = PowerPreference::LowPower;
+    settings.memory_hints = MemoryHints::MemoryUsage;
+    settings
+}
+
 /// Stop cleanly on a WebGPU error. Bevy's render-world-only mesh and image assets are discarded after upload, so
 /// recreating the device in place would leave handles bound to the old device and produce a second validation failure.
 #[cfg(target_arch = "wasm32")]
 fn handle_webgpu_render_error(error: &RenderError, main_world: &mut World, _: &mut World) -> RenderErrorPolicy {
-    if error.ty == ErrorType::DeviceLost {
-        bevy::log::error!("WebRAC: WebGPU device lost; stopping before stale GPU assets can be reused");
-    } else {
-        bevy::log::error!("WebRAC: renderer stopped after {:?}: {}", error.ty, error.description);
-    }
+    bevy::log::error!("WebRAC: renderer stopped after {:?}: {}", error.ty, error.description);
     main_world.write_message(AppExit::error());
     RenderErrorPolicy::StopRendering
 }
