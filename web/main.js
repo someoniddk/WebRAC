@@ -555,7 +555,7 @@ const LOW_POWER_PROFILE = Object.freeze({
   fpsLimit: "30",
   culling: "on",
   lowLatency: "off",
-  webGpuMode: "auto-low-power",
+  webGpuMode: "standard",
 });
 const DEFAULTS = Object.freeze({
   preset: "original",
@@ -637,10 +637,11 @@ function loadSettings() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const loaded = sanitizeSettings(JSON.parse(raw));
-      // Existing Chromebook profile saves predate the more aggressive low-power settings.
+      // Earlier low-power builds used adapter-specific features. Keep old Chromebook profiles on the conservative,
+      // WebGPU-guaranteed feature and limit set that avoids optional Vulkan driver paths on older integrated GPUs.
       if (loaded.preset === "low-power") {
         if (loaded.detail === "near") loaded.detail = LOW_POWER_PROFILE.detail;
-        if (loaded.webGpuMode === "standard") loaded.webGpuMode = LOW_POWER_PROFILE.webGpuMode;
+        if (loaded.webGpuMode === "auto-low-power") loaded.webGpuMode = LOW_POWER_PROFILE.webGpuMode;
       }
       return loaded;
     }
@@ -901,10 +902,20 @@ const MAX_DIAGNOSTIC_LOG_ENTRIES = 2000;
 const MAX_DIAGNOSTIC_LOG_ENTRY_LENGTH = 12000;
 function redactDiagnosticText(text) {
   return String(text)
+    .replace(/\/(?:home|Users|run\/media|media|mnt)\/[^/\s"'<>]+(?:\/[^\s"'<>]*)?/gi, "[local path redacted]")
+    .replace(/[A-Z]:\\Users\\[^\\\s"'<>]+(?:\\[^\s"'<>]*)?/gi, "[local path redacted]")
     .replace(/(\bhttps?:\/\/[^\s?#]+)\?[^\s#]*/gi, "$1?[query redacted]")
     .replace(/\bfile:\/\/[^\s?#]*/gi, "[local file URL redacted]")
     .replace(/([?&](?:access_token|token|key|secret|password|auth|signature|sig)=)[^&#\s]*/gi, "$1[redacted]")
     .replace(/(authorization\s*[:=]\s*)(?:bearer\s+)?[^\s,;]+/gi, "$1[redacted]");
+}
+function redactDiagnosticValue(value) {
+  if (typeof value === "string") return redactDiagnosticText(value);
+  if (Array.isArray(value)) return value.map(redactDiagnosticValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactDiagnosticValue(item)]));
+  }
+  return value;
 }
 function appendDiagnosticLog(level, text) {
   try {
@@ -1005,7 +1016,13 @@ async function collectWebGpuDiagnostics() {
       note: "This is a low-power capability query and may not be the exact adapter selected internally by the game renderer.",
     };
   } catch (error) {
-    return { available: true, adapterFound: false, error: formatDiagnosticArg(error) };
+    const message = formatDiagnosticArg(error);
+    const timedOut = /GPU adapter query timed out/i.test(message);
+    return {
+      available: true,
+      adapterFound: false,
+      ...(timedOut ? { queryTimedOut: true, note: "The capability query timed out; this alone does not mean WebGPU or the game renderer failed." } : { error: message }),
+    };
   } finally {
     clearTimeout(timeoutId);
   }
@@ -1093,7 +1110,7 @@ async function downloadDiagnosticReport() {
     const report = {
       title: "WebRAC diagnostic report",
       createdAt: new Date().toISOString(),
-      privacy: "Generated in this browser and downloaded to this device. It is not uploaded. Game data contents, local file names, and URL query values are excluded.",
+      privacy: "Generated in this browser and downloaded to this device. It is not uploaded. Game data contents, local file names, URL query values, and local account paths are excluded or redacted.",
       system: collectSystemDiagnostics(),
       webgpu: await collectWebGpuDiagnostics(),
       audio: collectAudioDiagnostics(),
@@ -1118,7 +1135,8 @@ async function downloadDiagnosticReport() {
         entriesAvailableMaximum: MAX_DIAGNOSTIC_LOG_ENTRIES,
       },
     };
-    const text = `${report.title}\n${"=".repeat(report.title.length)}\n\n${JSON.stringify(report, null, 2)}\n`;
+    const safeReport = redactDiagnosticValue(report);
+    const text = `${safeReport.title}\n${"=".repeat(safeReport.title.length)}\n\n${JSON.stringify(safeReport, null, 2)}\n`;
     const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");

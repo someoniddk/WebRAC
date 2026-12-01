@@ -3,6 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Keep the build machine's account name out of published WASM source locations and compiler strings.
+local_home_path="$(python3 -c 'import os; print(os.path.realpath(os.path.expanduser("~")))')"
+path_remap_flag="--remap-path-prefix=${local_home_path}=/usr/src"
+if [[ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]]; then
+  export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS}"$'\x1f'"${path_remap_flag}"
+else
+  export RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }${path_remap_flag}"
+fi
+
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target-wasm}"
 cargo build -p rc-engine --target wasm32-unknown-unknown --release --features bevy/webgpu
 cargo build -p rc-web-indexer --target wasm32-unknown-unknown --release

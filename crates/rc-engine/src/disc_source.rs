@@ -82,7 +82,12 @@ fn resolve(arg: Option<PathBuf>, env_data_dir: Option<OsString>, env_extracted: 
 
 /// `<workspace>/extracted` (resolved from this crate's manifest dir at compile time, so `cargo dev` works from any
 /// cwd).
+#[cfg(not(target_arch = "wasm32"))]
 fn dev_extracted() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extracted") }
+
+/// The browser build reads data through `/data/` and must not embed the developer's build-machine path.
+#[cfg(target_arch = "wasm32")]
+fn dev_extracted() -> PathBuf { PathBuf::from("/data") }
 
 /// A data-folder check failure: the process exit code and the message.
 #[derive(Debug)]
