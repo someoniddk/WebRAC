@@ -900,7 +900,15 @@ function redactDiagnosticText(text) {
 }
 function appendDiagnosticLog(level, text) {
   try {
-    window.__reracLogs.push({ level, t: Date.now(), text: redactDiagnosticText(text).slice(0, MAX_DIAGNOSTIC_LOG_ENTRY_LENGTH) });
+    const now = Date.now();
+    const safeText = redactDiagnosticText(text).slice(0, MAX_DIAGNOSTIC_LOG_ENTRY_LENGTH);
+    const previous = window.__reracLogs[window.__reracLogs.length - 1];
+    if (previous && previous.level === level && previous.text === safeText && now - (previous.lastSeen || previous.t) < 1500) {
+      previous.repeats = (previous.repeats || 1) + 1;
+      previous.lastSeen = now;
+      return;
+    }
+    window.__reracLogs.push({ level, t: now, lastSeen: now, repeats: 1, text: safeText });
     if (window.__reracLogs.length > MAX_DIAGNOSTIC_LOG_ENTRIES) window.__reracLogs.splice(0, window.__reracLogs.length - MAX_DIAGNOSTIC_LOG_ENTRIES);
   } catch {}
 }
@@ -923,15 +931,20 @@ function formatDiagnosticArg(value) {
   }
 }
 function formatDiagnosticArgs(args) {
-  return args.map(formatDiagnosticArg).join(" ").replace(/([?&](?:access_token|token|key|secret|password)=)[^&\s]*/gi, "$1[redacted]");
+  const visibleArgs = args.filter((arg, index) => !(index > 0 && typeof arg === "string" && /(?:^|;)\s*(?:color|background|font-style)\s*:/i.test(arg)));
+  return visibleArgs.map(formatDiagnosticArg).join(" ").replace(/%c/g, "").replace(/([?&](?:access_token|token|key|secret|password)=)[^&\s]*/gi, "$1[redacted]");
 }
 for (const level of ["log", "warn", "error", "info"]) {
   const original = console[level].bind(console);
   console[level] = (...args) => {
     try {
       const text = formatDiagnosticArgs(args);
-      appendDiagnosticLog(level, text);
-      if (level === "error" && /Caught rendering error|Quitting the application due to .*RenderError|WebRAC: renderer stopped/i.test(text)) {
+      const prefix = (typeof args[0] === "string" ? args[0] : text).replace(/%c/g, "").trimStart();
+      const embeddedError = /^(?:ERROR|FATAL)\b/i.test(prefix);
+      const embeddedWarning = /^WARN(?:ING)?\b/i.test(prefix);
+      const diagnosticLevel = embeddedError ? "error" : embeddedWarning ? "warn" : level;
+      appendDiagnosticLog(diagnosticLevel, text);
+      if (/Quitting the application due to .*RenderError|WebRAC: renderer stopped/i.test(text)) {
         setTimeout(showRendererFailure, 0);
       }
     } catch {}
@@ -1077,16 +1090,18 @@ async function downloadDiagnosticReport() {
       webgpu: await collectWebGpuDiagnostics(),
       audio: collectAudioDiagnostics(),
       issueSummary: {
-        capturedErrors: window.__reracLogs.filter((entry) => entry.level === "error").length,
-        capturedWarnings: window.__reracLogs.filter((entry) => entry.level === "warn").length,
+        capturedErrors: window.__reracLogs.filter((entry) => entry.level === "error").reduce((n, entry) => n + (entry.repeats || 1), 0),
+        capturedWarnings: window.__reracLogs.filter((entry) => entry.level === "warn").reduce((n, entry) => n + (entry.repeats || 1), 0),
         graphicsRelatedEntries: logs.filter((entry) => /webgpu|wgpu|adapter|device.?lost|renderer|rendererror/i.test(entry.text)).length,
         audioRelatedEntries: logs.filter((entry) => /audio|underrun|audiocontext/i.test(entry.text)).length,
         uncaughtErrors: logs.filter((entry) => /window\.onerror|unhandledrejection/i.test(entry.text)).length,
-        latestIssues: issues.slice(-40).map((entry) => ({ level: entry.level, message: entry.text })),
+        latestIssues: issues.slice(-40).map((entry) => ({ level: entry.level, repetitions: entry.repeats || 1, message: entry.text })),
       },
       recentLogs: logs.map((entry) => ({
         time: new Date(entry.t).toISOString(),
+        lastSeen: new Date(entry.lastSeen || entry.t).toISOString(),
         level: entry.level,
+        repetitions: entry.repeats || 1,
         message: entry.text,
       })),
       logSummary: {

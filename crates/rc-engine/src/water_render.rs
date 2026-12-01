@@ -411,8 +411,8 @@ fn setup(
     let n_patches = records.len();
     let mut frame_bytes = vec![0u8; n_slots.max(1) * FRAME_RECORD];
     let ripple_bytes = vec![0u8; n_patches.max(1) * RIPPLE_WORDS * 4];
-    let frame = buffers.add(ShaderBuffer::new(&frame_bytes, RenderAssetUsages::default()));
-    let ripple_buf = buffers.add(ShaderBuffer::new(&ripple_bytes, RenderAssetUsages::default()));
+    let frame = buffers.add(crate::asset_write::new_shader_buffer(&frame_bytes, RenderAssetUsages::default(), "water frame records"));
+    let ripple_buf = buffers.add(crate::asset_write::new_shader_buffer(&ripple_bytes, RenderAssetUsages::default(), "water ripple records"));
     let mut all_mats = Vec::new();
     let mut new_mat = |materials: &mut Assets<WaterMaterial>, texture: Handle<Image>, params: WaterParams, slot: u32| {
         let h = materials.add(WaterMaterial { texture, fog, params, frame: frame.clone(), ripple: ripple_buf.clone(), slot });

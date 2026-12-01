@@ -456,7 +456,7 @@ fn spawn_ties_on(
         write_record(&mut bytes, &model, centre, dist, radius, &ties.colors[ii], normals);
         models.push(model);
     }
-    let inst_buffer = buffers.add(ShaderBuffer::new(&bytes, RenderAssetUsages::RENDER_WORLD));
+    let inst_buffer = buffers.add(crate::asset_write::new_shader_buffer(&bytes, RenderAssetUsages::RENDER_WORLD, "tie instance records"));
     let mut lod_state = crate::tie_lod::TieLodState::new(lod_inputs, level.occlusion.objects.tie.clone(), level.fog, buffers);
     let lod_buffer = lod_state.buffer.clone();
     let tint = if crate::tie_lod::tint_enabled() { 1.0 } else { 0.0 };

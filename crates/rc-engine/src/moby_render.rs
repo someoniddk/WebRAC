@@ -1104,17 +1104,18 @@ fn spawn_mobys(
     }
     st.palette = palette_len;
     // MAIN_WORLD too: the scheduler-driven instances' records are rewritten per tick (MobyOcclusion::drive).
-    let inst_buffer = buffers.add(ShaderBuffer::new(&rec, RenderAssetUsages::default()));
-    let palette = buffers.add(ShaderBuffer::new(&moby_anim::identity_palette(palette_len), RenderAssetUsages::default()));
+    let inst_buffer = buffers.add(crate::asset_write::new_shader_buffer(&rec, RenderAssetUsages::default(), "moby instance records"));
+    let palette_data = moby_anim::identity_palette(palette_len);
+    let palette = buffers.add(crate::asset_write::new_shader_buffer(&palette_data, RenderAssetUsages::default(), "moby animation palette"));
     let table_bytes: Vec<u8> = match &m.lighting {
         Some(l) => l.table.0.iter().flatten().flat_map(|w| w.to_le_bytes()).collect(),
         None => vec![0; 256 * 8],
     };
-    let normal_table = buffers.add(ShaderBuffer::new(&table_bytes, RenderAssetUsages::RENDER_WORLD));
-    let cpu_colors = buffers.add(ShaderBuffer::new(&cpu_bytes, RenderAssetUsages::RENDER_WORLD));
+    let normal_table = buffers.add(crate::asset_write::new_shader_buffer(&table_bytes, RenderAssetUsages::RENDER_WORLD, "moby normal table"));
+    let cpu_colors = buffers.add(crate::asset_write::new_shader_buffer(&cpu_bytes, RenderAssetUsages::RENDER_WORLD, "moby CPU colors"));
     // MAIN_WORLD too: rewritten per frame at the same size (update_moby_occlusion).
     let lod_bytes = moby_lod::default_lod_records(m.instances.len());
-    let lods = buffers.add(ShaderBuffer::new(&lod_bytes, RenderAssetUsages::default()));
+    let lods = buffers.add(crate::asset_write::new_shader_buffer(&lod_bytes, RenderAssetUsages::default(), "moby LOD records"));
     if m.cpu_light && moby_anim::anim_enabled() { println!("mobys: RC_MOBY_CPU_LIGHT=1 draws the bind pose (the CPU colours are for the identity palette)"); }
     commands.insert_resource(MobyAnim::new(animate, anims, palette.clone(), palette_len));
 
@@ -1893,11 +1894,11 @@ impl ExtraMobys {
         };
         let slots = records.len() / RECORD_SIZE;
         let proto = MatProto {
-            instances: buffers.add(ShaderBuffer::new(&records, RenderAssetUsages::default())),
-            palette: buffers.add(ShaderBuffer::new(&palette, RenderAssetUsages::default())),
-            normal_table: buffers.add(ShaderBuffer::new(&table_bytes, RenderAssetUsages::RENDER_WORLD)),
-            cpu_colors: buffers.add(ShaderBuffer::new(&[0u8; 16], RenderAssetUsages::RENDER_WORLD)),
-            lods: buffers.add(ShaderBuffer::new(&moby_lod::default_lod_records(slots), RenderAssetUsages::default())),
+            instances: buffers.add(crate::asset_write::new_shader_buffer(&records, RenderAssetUsages::default(), "extra moby instance records")),
+            palette: buffers.add(crate::asset_write::new_shader_buffer(&palette, RenderAssetUsages::default(), "extra moby animation palette")),
+            normal_table: buffers.add(crate::asset_write::new_shader_buffer(&table_bytes, RenderAssetUsages::RENDER_WORLD, "extra moby normal table")),
+            cpu_colors: buffers.add(crate::asset_write::new_shader_buffer(&[0u8; 16], RenderAssetUsages::RENDER_WORLD, "extra moby CPU colors")),
+            lods: buffers.add(crate::asset_write::new_shader_buffer(&moby_lod::default_lod_records(slots), RenderAssetUsages::default(), "extra moby LOD records")),
         };
         ExtraMobys {
             instances: proto.instances.clone(),

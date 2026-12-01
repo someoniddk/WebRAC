@@ -134,7 +134,7 @@ impl SpriteBuffer {
     }
 
     /// A GPU buffer of this capacity (kept in the main world too: it is rewritten every frame).
-    pub(crate) fn asset(&mut self) -> ShaderBuffer { ShaderBuffer::new(&self.contents(), RenderAssetUsages::default()) }
+    pub(crate) fn asset(&mut self) -> ShaderBuffer { crate::asset_write::new_shader_buffer(&self.contents(), RenderAssetUsages::default(), "particle sprites") }
 }
 
 /// A persistent mesh of `capacity` sprite quads: vertex `4q + k` carries `q << 2 | k`, and quad q is the

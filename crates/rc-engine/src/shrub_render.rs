@@ -587,12 +587,12 @@ fn spawn_shrubs_on(
         models.push(model);
         culls.push(ShrubCull { centre, d, f, variant: 0 });
     }
-    let inst_buffer = buffers.add(ShaderBuffer::new(&bytes, RenderAssetUsages::RENDER_WORLD));
+    let inst_buffer = buffers.add(crate::asset_write::new_shader_buffer(&bytes, RenderAssetUsages::RENDER_WORLD, "shrub instance records"));
     // Wind sway: zero shear for every instance until `update_sway` runs (and for good with `RC_SWAY=0`); no point
     // light on any instance until crate::world_lights writes one.
     let n = shrubs.instances.len().max(1);
     let data = ShrubSway::initial_data(n);
-    let sway_buffer = buffers.add(ShaderBuffer::new(&data, RenderAssetUsages::default()));
+    let sway_buffer = buffers.add(crate::asset_write::new_shader_buffer(&data, RenderAssetUsages::default(), "shrub sway and lights"));
     let mut sway = ShrubSway { enabled: sway_enabled(), buffer: sway_buffer.clone(), len: n, instances: Vec::new(), last_tick: None, data };
 
     let fallback = images.add(Image::new_fill(

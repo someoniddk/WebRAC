@@ -236,7 +236,7 @@ pub(crate) fn spawn_billboards(
     }
 
     // Pass 2: three draws per class sharing the record buffer.
-    let instances = buffers.add(ShaderBuffer::new(&bytes, RenderAssetUsages::RENDER_WORLD));
+    let instances = buffers.add(crate::asset_write::new_shader_buffer(&bytes, RenderAssetUsages::RENDER_WORLD, "shrub billboard records"));
     for d in &draws {
         for variant in 0..3u8 {
             let params = BillboardParams { misc: Vec4::new(variant as f32, d.mxl as f32, d.k, crate::game_camera::NEAR) };

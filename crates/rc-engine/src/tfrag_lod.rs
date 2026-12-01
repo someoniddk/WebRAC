@@ -179,7 +179,7 @@ impl TfragLodState {
         for i in 0..n { tail[i * 4..i * 4 + 4].copy_from_slice(&0xffffu32.to_le_bytes()); }
         let mut init = vec![0u8; n * 4];
         init.extend_from_slice(&tail);
-        let modes = buffers.add(ShaderBuffer::new(&init, RenderAssetUsages::default()));
+        let modes = buffers.add(crate::asset_write::new_shader_buffer(&init, RenderAssetUsages::default(), "tfrag modes and lights"));
         let tfrags = level
             .tfrags
             .iter()

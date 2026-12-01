@@ -322,8 +322,8 @@ pub fn spawn_tfrags_on(
     let mesh_build = t0.elapsed();
 
     let t0 = Instant::now();
-    let slots = buffers.add(ShaderBuffer::new(&slot_bytes, RenderAssetUsages::RENDER_WORLD));
-    let vinfos = buffers.add(ShaderBuffer::new(&vinfo_bytes, RenderAssetUsages::RENDER_WORLD));
+    let slots = buffers.add(crate::asset_write::new_shader_buffer(&slot_bytes, RenderAssetUsages::RENDER_WORLD, "tfrag position slots"));
+    let vinfos = buffers.add(crate::asset_write::new_shader_buffer(&vinfo_bytes, RenderAssetUsages::RENDER_WORLD, "tfrag vertex info"));
     let state = TfragLodState::new(level, buffers);
     let modes = state.modes.clone();
     commands.insert_resource(state);

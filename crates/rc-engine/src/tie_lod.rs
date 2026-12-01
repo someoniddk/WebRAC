@@ -201,7 +201,7 @@ impl TieLodState {
         let mut data = u32_bytes(&init);
         data.extend_from_slice(&tail);
         // MAIN_WORLD too: rewritten every frame at the same size (see tfrag_lod).
-        let buffer = buffers.add(ShaderBuffer::new(&data, RenderAssetUsages::default()));
+        let buffer = buffers.add(crate::asset_write::new_shader_buffer(&data, RenderAssetUsages::default(), "tie LOD and lights"));
         let force_lod0 = std::env::var("RC_TIE_LOD").is_ok_and(|v| v.trim() == "0");
         let cpu_cull = !std::env::var("RC_TIE_CPU_CULL").is_ok_and(|v| v.trim() == "0");
         let n = inputs.len();
