@@ -50,6 +50,19 @@
     .icon-button:hover { background: #162438; border-color: #36506d; transform: rotate(12deg); }
     .icon-button svg { width: 1.35rem; height: 1.35rem; fill: currentColor; }
     .launcher-note { max-width: min(32rem, 84vw); margin: .1rem 0 0; color: #6f8298; font-size: .76rem; line-height: 1.4; }
+    .diagnostic-button {
+      appearance: none; border: 1px solid #2a3c52; border-radius: .5rem; padding: .48rem .9rem;
+      color: #cbd7e5; background: #0a121c; font: inherit; font-size: .78rem; cursor: pointer;
+    }
+    .diagnostic-button:hover { border-color: #3f5a78; }
+    .diagnostic-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #diagnostic-notice {
+      position: fixed; left: 50%; bottom: 1rem; z-index: 100; transform: translateX(-50%);
+      max-width: min(36rem, calc(100vw - 2rem)); padding: .65rem .9rem; border: 1px solid #3a5876;
+      border-radius: .55rem; color: var(--text); background: #101a28; box-shadow: 0 8px 28px rgba(0, 0, 0, .45);
+      font-size: .82rem; text-align: center;
+    }
+    #diagnostic-notice[hidden] { display: none; }
     .game-data-picker { width: min(35rem, 86vw); display: grid; gap: .55rem; margin-top: .1rem; }
     .choose-data {
       appearance: none; justify-self: center; border: 1px solid #3f7fb3; border-radius: .55rem;
@@ -133,6 +146,7 @@
     #status p { margin: 0; color: var(--muted); max-width: 42rem; line-height: 1.5; }
     #status .bar { width: min(28rem, 70vw); height: 6px; background: #1d2735; border-radius: 3px; overflow: hidden; }
     #status .bar > div { height: 100%; width: 0%; background: var(--accent); transition: width .2s; }
+    #status .diagnostic-button { margin-top: .25rem; }
     #status.hidden { display: none; }
     #status.error h1 { color: #ff8080; }
     #status pre { text-align: left; white-space: pre-wrap; max-width: 90vw; max-height: 45vh; overflow: auto; color: #ffb0b0; font-size: .8rem; }
@@ -192,6 +206,7 @@
       </section>
       <p class="launcher-note">WebRAC is a fork of ReRAC, based on the ReRAC engine.</p>
       <p class="launcher-note">Chromium with WebGPU is required.</p>
+      <button id="launcher-diagnostics" class="diagnostic-button" type="button" aria-keyshortcuts="Backquote">Save diagnostic report (<kbd>`</kbd>)</button>
     </div>
   </div>
 
@@ -404,7 +419,10 @@
     <p id="status-text">Starting…</p>
     <div class="bar"><div id="status-bar"></div></div>
     <pre id="status-log"></pre>
+    <button id="status-diagnostics" class="diagnostic-button" type="button" aria-keyshortcuts="Backquote">Save diagnostic report (<kbd>`</kbd>)</button>
   </div>
+
+  <div id="diagnostic-notice" role="status" aria-live="polite" hidden></div>
 
   <div id="hint">Click the game to focus · WASD / arrows: move · right mouse: camera · Space: jump · K: fire · J: wrench · Enter: pause</div>
 

@@ -16,6 +16,9 @@ const status = document.getElementById("status");
 const statusText = document.getElementById("status-text");
 const statusBar = document.getElementById("status-bar");
 const statusLog = document.getElementById("status-log");
+const launcherDiagnosticsButton = document.getElementById("launcher-diagnostics");
+const statusDiagnosticsButton = document.getElementById("status-diagnostics");
+const diagnosticNotice = document.getElementById("diagnostic-notice");
 const hint = document.getElementById("hint");
 const selectGameDataButton = document.getElementById("select-game-data");
 const gameDataInput = document.getElementById("game-data-input");
@@ -884,15 +887,50 @@ window.__reracAudio = {
   underruns: () => browserAudioUnderruns,
 };
 
-// Console capture so the test harness can read the engine's own log lines.
+// Keep a bounded local log so a user can download useful diagnostics after a renderer failure.
 window.__reracLogs = [];
+const MAX_DIAGNOSTIC_LOG_ENTRIES = 2000;
+const MAX_DIAGNOSTIC_LOG_ENTRY_LENGTH = 12000;
+function redactDiagnosticText(text) {
+  return String(text)
+    .replace(/(\bhttps?:\/\/[^\s?#]+)\?[^\s#]*/gi, "$1?[query redacted]")
+    .replace(/\bfile:\/\/[^\s?#]*/gi, "[local file URL redacted]")
+    .replace(/([?&](?:access_token|token|key|secret|password|auth|signature|sig)=)[^&#\s]*/gi, "$1[redacted]")
+    .replace(/(authorization\s*[:=]\s*)(?:bearer\s+)?[^\s,;]+/gi, "$1[redacted]");
+}
+function appendDiagnosticLog(level, text) {
+  try {
+    window.__reracLogs.push({ level, t: Date.now(), text: redactDiagnosticText(text).slice(0, MAX_DIAGNOSTIC_LOG_ENTRY_LENGTH) });
+    if (window.__reracLogs.length > MAX_DIAGNOSTIC_LOG_ENTRIES) window.__reracLogs.splice(0, window.__reracLogs.length - MAX_DIAGNOSTIC_LOG_ENTRIES);
+  } catch {}
+}
+function formatDiagnosticArg(value) {
+  try {
+    if (value instanceof Error) return value.stack || `${value.name || "Error"}: ${value.message || ""}`;
+    if (typeof value === "string") return value;
+    if (value === null || ["number", "boolean", "undefined", "bigint"].includes(typeof value)) return String(value);
+    if (value instanceof ArrayBuffer) return `ArrayBuffer(${value.byteLength} bytes)`;
+    if (ArrayBuffer.isView(value)) return `${value.constructor.name}(${value.byteLength} bytes)`;
+    if (value instanceof URL) return `${value.origin}${value.pathname}`;
+    const json = JSON.stringify(value, (key, item) => {
+      if (/password|token|secret|authorization|cookie|api.?key/i.test(key)) return "[redacted]";
+      if (typeof item === "function") return `[Function ${item.name || "anonymous"}]`;
+      return item;
+    });
+    return json === undefined ? String(value) : json;
+  } catch {
+    try { return String(value); } catch { return "[unprintable value]"; }
+  }
+}
+function formatDiagnosticArgs(args) {
+  return args.map(formatDiagnosticArg).join(" ").replace(/([?&](?:access_token|token|key|secret|password)=)[^&\s]*/gi, "$1[redacted]");
+}
 for (const level of ["log", "warn", "error", "info"]) {
   const original = console[level].bind(console);
   console[level] = (...args) => {
     try {
-      const text = args.map(String).join(" ");
-      window.__reracLogs.push({ level, t: Date.now(), text });
-      if (window.__reracLogs.length > 2000) window.__reracLogs.shift();
+      const text = formatDiagnosticArgs(args);
+      appendDiagnosticLog(level, text);
       if (level === "error" && /Caught rendering error|Quitting the application due to .*RenderError|WebRAC: renderer stopped/i.test(text)) {
         setTimeout(showRendererFailure, 0);
       }
@@ -900,9 +938,194 @@ for (const level of ["log", "warn", "error", "info"]) {
     original(...args);
   };
 }
-window.addEventListener("error", (e) => window.__reracLogs.push({ level: "error", t: Date.now(), text: `window.onerror: ${e.message}` }));
-window.addEventListener("unhandledrejection", (e) => window.__reracLogs.push({ level: "error", t: Date.now(), text: `unhandledrejection: ${e.reason && e.reason.stack || e.reason}` }));
+window.addEventListener("error", (e) => appendDiagnosticLog("error", `window.onerror: ${e.message || "Unknown error"}${e.filename ? ` at ${e.filename}:${e.lineno || 0}:${e.colno || 0}` : ""}${e.error ? `\n${formatDiagnosticArg(e.error)}` : ""}`));
+window.addEventListener("unhandledrejection", (e) => appendDiagnosticLog("error", `unhandledrejection: ${formatDiagnosticArg(e.reason)}`));
 window.__rerac = { started: false, failed: false, settings };
+
+let diagnosticNoticeTimer = 0;
+let diagnosticCaptureInProgress = false;
+function showDiagnosticNotice(message) {
+  diagnosticNotice.textContent = message;
+  diagnosticNotice.hidden = false;
+  clearTimeout(diagnosticNoticeTimer);
+  diagnosticNoticeTimer = setTimeout(() => { diagnosticNotice.hidden = true; }, 5000);
+}
+
+function safeDiagnosticValue(callback) {
+  try { return callback(); } catch (error) { return `Unavailable: ${formatDiagnosticArg(error)}`; }
+}
+
+async function collectWebGpuDiagnostics() {
+  if (!navigator.gpu) return { available: false, reason: "navigator.gpu is unavailable" };
+  let timeoutId;
+  try {
+    const adapter = await Promise.race([
+      navigator.gpu.requestAdapter({ powerPreference: "low-power" }),
+      new Promise((_, reject) => { timeoutId = setTimeout(() => reject(new Error("GPU adapter query timed out after 3 seconds")), 3000); }),
+    ]);
+    if (!adapter) return { available: true, adapterFound: false };
+    const info = safeDiagnosticValue(() => {
+      const adapterInfo = adapter.info || null;
+      if (!adapterInfo) return null;
+      return {
+        vendor: adapterInfo.vendor || "",
+        architecture: adapterInfo.architecture || "",
+        device: adapterInfo.device || "",
+        description: adapterInfo.description || "",
+      };
+    });
+    const limitNames = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxBindGroups", "maxSampledTexturesPerShaderStage", "maxComputeWorkgroupsPerDimension"];
+    return {
+      available: true,
+      adapterFound: true,
+      info,
+      features: safeDiagnosticValue(() => Array.from(adapter.features || [])),
+      limits: safeDiagnosticValue(() => Object.fromEntries(limitNames.filter((name) => Number.isFinite(adapter.limits[name])).map((name) => [name, adapter.limits[name]]))),
+      note: "This is a low-power capability query and may not be the exact adapter selected internally by the game renderer.",
+    };
+  } catch (error) {
+    return { available: true, adapterFound: false, error: formatDiagnosticArg(error) };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function collectAudioDiagnostics() {
+  const tracker = window.__reracAudio;
+  const contexts = tracker && Array.isArray(tracker.contexts) ? tracker.contexts : [];
+  return {
+    unlocked: Boolean(tracker && audioUnlocked),
+    contextCount: contexts.length,
+    contexts: contexts.map((context) => ({
+      state: safeDiagnosticValue(() => context.state),
+      sampleRate: safeDiagnosticValue(() => context.sampleRate),
+      baseLatency: safeDiagnosticValue(() => Number.isFinite(context.baseLatency) ? context.baseLatency : null),
+      outputLatency: safeDiagnosticValue(() => Number.isFinite(context.outputLatency) ? context.outputLatency : null),
+    })),
+    queuedSamples: safeDiagnosticValue(() => tracker ? tracker.queuedSamples() : null),
+    underruns: safeDiagnosticValue(() => tracker ? tracker.underruns() : null),
+  };
+}
+
+function collectSystemDiagnostics() {
+  const nav = navigator;
+  const perfMemory = performance && performance.memory;
+  const canvas = document.querySelector("canvas");
+  const screenInfo = window.screen;
+  return {
+    browser: {
+      userAgent: nav.userAgent,
+      platform: nav.userAgentData ? safeDiagnosticValue(() => ({
+        platform: nav.userAgentData.platform,
+        mobile: nav.userAgentData.mobile,
+        brands: nav.userAgentData.brands,
+      })) : nav.platform,
+      language: nav.language,
+      languages: nav.languages,
+      vendor: nav.vendor,
+      online: nav.onLine,
+      maxTouchPoints: nav.maxTouchPoints,
+      secureContext: window.isSecureContext,
+      crossOriginIsolated: window.crossOriginIsolated,
+      connection: nav.connection ? safeDiagnosticValue(() => ({
+        effectiveType: nav.connection.effectiveType || null,
+        downlinkMbps: nav.connection.downlink || null,
+        roundTripTimeMs: nav.connection.rtt || null,
+        saveData: Boolean(nav.connection.saveData),
+      })) : "Not exposed by this browser",
+    },
+    device: {
+      hardwareConcurrency: nav.hardwareConcurrency || null,
+      deviceMemoryGiB: nav.deviceMemory || null,
+      screen: screenInfo ? { width: screenInfo.width, height: screenInfo.height, colorDepth: screenInfo.colorDepth, pixelDepth: screenInfo.pixelDepth } : null,
+      viewport: { width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
+      visibility: document.visibilityState,
+      memory: perfMemory ? {
+        usedJSHeapSize: perfMemory.usedJSHeapSize,
+        totalJSHeapSize: perfMemory.totalJSHeapSize,
+        jsHeapSizeLimit: perfMemory.jsHeapSizeLimit,
+      } : "Not exposed by this browser",
+    },
+    app: {
+      site: `${location.protocol}//${location.host}`,
+      started: Boolean(window.__rerac && window.__rerac.started),
+      failed: Boolean(window.__rerac && window.__rerac.failed),
+      status: statusText.textContent,
+      statusOverlayVisible: !status.classList.contains("hidden"),
+      settings: { ...settings },
+      gameDataSource: selectedGameFiles ? "selected extracted folder" : selectedIsoFiles ? "selected ISO" : localGameDataAvailable ? "local /data folder" : "none selected or detected",
+      selectedIsoSizeBytes: selectedIsoFile ? selectedIsoFile.size : null,
+      canvas: canvas ? { width: canvas.width, height: canvas.height, cssWidth: Math.round(canvas.getBoundingClientRect().width), cssHeight: Math.round(canvas.getBoundingClientRect().height) } : null,
+      wasmStreamingResponseSupported: typeof WebAssembly.instantiateStreaming === "function",
+      gzipDecompressionSupported: typeof DecompressionStream === "function",
+    },
+  };
+}
+
+async function downloadDiagnosticReport() {
+  if (diagnosticCaptureInProgress) return;
+  diagnosticCaptureInProgress = true;
+  showDiagnosticNotice("Collecting browser, GPU, audio, settings, and recent error details…");
+  try {
+    const logs = window.__reracLogs.slice(-500);
+    const issues = logs.filter((entry) => entry.level === "error" || entry.level === "warn" || /device.?lost|renderer|rendererror|underrun/i.test(entry.text));
+    const report = {
+      title: "WebRAC diagnostic report",
+      createdAt: new Date().toISOString(),
+      privacy: "Generated in this browser and downloaded to this device. It is not uploaded. Game data contents, local file names, and URL query values are excluded.",
+      system: collectSystemDiagnostics(),
+      webgpu: await collectWebGpuDiagnostics(),
+      audio: collectAudioDiagnostics(),
+      issueSummary: {
+        capturedErrors: window.__reracLogs.filter((entry) => entry.level === "error").length,
+        capturedWarnings: window.__reracLogs.filter((entry) => entry.level === "warn").length,
+        graphicsRelatedEntries: logs.filter((entry) => /webgpu|wgpu|adapter|device.?lost|renderer|rendererror/i.test(entry.text)).length,
+        audioRelatedEntries: logs.filter((entry) => /audio|underrun|audiocontext/i.test(entry.text)).length,
+        uncaughtErrors: logs.filter((entry) => /window\.onerror|unhandledrejection/i.test(entry.text)).length,
+        latestIssues: issues.slice(-40).map((entry) => ({ level: entry.level, message: entry.text })),
+      },
+      recentLogs: logs.map((entry) => ({
+        time: new Date(entry.t).toISOString(),
+        level: entry.level,
+        message: entry.text,
+      })),
+      logSummary: {
+        entriesCaptured: window.__reracLogs.length,
+        entriesIncluded: Math.min(500, window.__reracLogs.length),
+        entriesAvailableMaximum: MAX_DIAGNOSTIC_LOG_ENTRIES,
+      },
+    };
+    const text = `${report.title}\n${"=".repeat(report.title.length)}\n\n${JSON.stringify(report, null, 2)}\n`;
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    link.href = objectUrl;
+    link.download = `WebRAC-diagnostic-${stamp}.txt`;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    showDiagnosticNotice("Diagnostic report downloaded. Attach the .txt file when you send the issue details.");
+  } catch (error) {
+    appendDiagnosticLog("error", `Diagnostic report could not be saved: ${formatDiagnosticArg(error)}`);
+    showDiagnosticNotice(`Could not save the report: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    diagnosticCaptureInProgress = false;
+  }
+}
+
+launcherDiagnosticsButton.addEventListener("click", () => downloadDiagnosticReport());
+statusDiagnosticsButton.addEventListener("click", () => downloadDiagnosticReport());
+window.addEventListener("keydown", (event) => {
+  if (event.code !== "Backquote" || event.repeat) return;
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  downloadDiagnosticReport();
+}, { capture: true });
 
 function setStatus(text, progress) {
   statusText.textContent = text;
