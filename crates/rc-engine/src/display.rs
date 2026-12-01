@@ -17,9 +17,10 @@
 //!
 //! **Settings** ([`DisplaySettings`], the Port Options page; persisted in the port settings file,
 //! `crate::render_settings::save_key`): the aspect, the render resolution — "Window" (the largest frame of the aspect
-//! that fits the window, in physical pixels) or a frame of a fixed height (416p, the PS2's lines, or 720p / 1080p /
-//! 1440p / 2160p; the width follows the aspect) scaled to the window — and fullscreen (borderless on the current
-//! monitor). `RC_ASPECT=4:3|16:10|16:9|fill`, `RC_RESOLUTION=window|416|720|1080|1440|2160` and
+//! that fits the window, in physical pixels) or a frame of a fixed height (320p for low-power devices, 416p, the PS2's
+//! lines, or 720p / 1080p / 1440p / 2160p; the width follows the aspect) scaled to the window — and fullscreen
+//! (borderless on the current monitor). `RC_ASPECT=4:3|16:10|16:9|fill`,
+//! `RC_RESOLUTION=window|320|416|720|1080|1440|2160` and
 //! `RC_FULLSCREEN=0|1` override the file at start; F11 toggles fullscreen and saves it.
 //!
 //! The frame's format is the window's swap-chain format (`Bgra8UnormSrgb`), so every pipeline is specialised as it
@@ -114,8 +115,9 @@ pub enum Resolution {
 
 impl Resolution {
     /// The Port Options row's values, in order.
-    pub const ALL: [Resolution; 6] = [
+    pub const ALL: [Resolution; 7] = [
         Resolution::Window,
+        Resolution::Height(320),
         Resolution::Height(416),
         Resolution::Height(720),
         Resolution::Height(1080),
@@ -126,7 +128,7 @@ impl Resolution {
     pub fn index(self) -> u8 { Self::ALL.iter().position(|&r| r == self).unwrap_or(0) as u8 }
     pub fn from_index(i: u8) -> Self { Self::ALL.get(i as usize).copied().unwrap_or(Resolution::Window) }
 
-    /// `window`, or a height of the list (`720p` or `720`).
+    /// `window`, or a height of the list (`320p`, `416p`, `720p`, or `720`).
     fn parse(v: &str) -> Option<Self> {
         let v = v.trim();
         if v == "window" { return Some(Resolution::Window); }

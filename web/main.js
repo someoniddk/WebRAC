@@ -541,6 +541,18 @@ window.addEventListener("pointermove", (e) => {
 // The browser build has no native settings file: the launcher owns the options, keeps them in localStorage, and
 // passes them to the engine as the same `RC_*` switches the native build reads (window.__reracEnv -> crate::web::var).
 const STORAGE_KEY = "rerac.launcher.settings.v1";
+const IS_CHROMEBOOK = /\bCrOS\b/i.test(navigator.userAgent);
+const LOW_POWER_PROFILE = Object.freeze({
+  aa: "off",
+  detail: "near",
+  textures: "original",
+  hud: "original",
+  shadows: "off",
+  resolution: "320p",
+  fpsLimit: "30",
+  culling: "on",
+  lowLatency: "off",
+});
 const DEFAULTS = Object.freeze({
   preset: "original",
   aa: "original",
@@ -558,22 +570,24 @@ const DEFAULTS = Object.freeze({
   mouseSensitivity: "1",
   startMode: "front-end",
   level: "1",
+  ...(IS_CHROMEBOOK ? { preset: "low-power", ...LOW_POWER_PROFILE } : {}),
 });
 const PRESETS = Object.freeze({
   original: { aa: "original", detail: "original", textures: "original", hud: "original" },
   performance: { aa: "off", detail: "near", textures: "original", hud: "original" },
+  "low-power": LOW_POWER_PROFILE,
   enhanced: { aa: "4x", detail: "far", textures: "smooth", hud: "original" },
   maximum: { aa: "8x", detail: "maximum", textures: "sharp", hud: "original" },
 });
 const ALLOWED = Object.freeze({
-  preset: ["original", "performance", "enhanced", "maximum", "custom"],
+  preset: ["original", "performance", "low-power", "enhanced", "maximum", "custom"],
   aa: ["original", "off", "2x", "4x", "8x"],
   detail: ["near", "original", "far", "farther", "maximum"],
   textures: ["original", "smooth", "sharp"],
   hud: ["original", "sharp"],
   shadows: ["on", "off"],
   aspect: ["4:3", "16:10", "16:9", "fill"],
-  resolution: ["window", "416p", "720p", "1080p", "1440p", "2160p"],
+  resolution: ["window", "320p", "416p", "720p", "1080p", "1440p", "2160p"],
   fullscreen: ["off", "on"],
   fpsLimit: ["0", "30", "60", "80", "100", "120", "144", "165", "200", "240", "300", "360", "480"],
   culling: ["on", "off"],
@@ -636,7 +650,9 @@ function saveSettings(s) {
 }
 
 function presetOf(s) {
+  if (Object.entries(PRESETS["low-power"]).every(([key, value]) => s[key] === value)) return "low-power";
   for (const [name, p] of Object.entries(PRESETS)) {
+    if (name === "low-power") continue;
     if (p.aa === s.aa && p.detail === s.detail && p.textures === s.textures && p.hud === s.hud) return name;
   }
   return "custom";
@@ -702,7 +718,7 @@ function applySettingsToEngine() {
     ? window.__reracEnv
     : new URLSearchParams(window.location.search);
   const set = (key, value) => { if (!params.has(key)) params.set(key, value); };
-  set("RC_GFX_PRESET", settings.preset === "custom" ? "original" : settings.preset);
+  set("RC_GFX_PRESET", ["performance", "enhanced", "maximum"].includes(settings.preset) ? settings.preset : "original");
   set("RC_GFX_ANTI_ALIASING", settings.aa);
   set("RC_GFX_DETAIL", settings.detail);
   set("RC_GFX_TEXTURES", settings.textures);
@@ -891,7 +907,8 @@ async function loadPagesEngineWasm() {
     throw new Error("This browser cannot unpack the game engine. Use a recent Chromium browser.");
   }
   const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  // Stream the 131 MiB engine binary into WebAssembly instead of also allocating it as one large JS buffer.
+  return new Response(stream, { headers: { "Content-Type": "application/wasm" } });
 }
 
 function fail(err) {

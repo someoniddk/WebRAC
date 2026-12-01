@@ -207,16 +207,17 @@
       <div class="settings-body">
         <section>
           <h3>Graphics</h3>
-          <label class="setting"><span>Quality preset</span>
+          <label class="setting"><span>Graphics &amp; performance preset</span>
             <select id="set-preset">
               <option value="original">Original</option>
               <option value="performance">Performance</option>
+              <option value="low-power">Chromebook / Low power</option>
               <option value="enhanced">Enhanced</option>
               <option value="maximum">Maximum</option>
               <option value="custom">Custom</option>
             </select>
           </label>
-          <p class="setting-hint">Choose a preset for several graphics options at once. Custom lets you adjust them separately.</p>
+          <p class="setting-hint">Low power uses 320p, 30 FPS, no anti-aliasing, near detail, and no shadows to reduce GPU workload. It is selected by default on a fresh Chromebook setup. Custom lets you adjust options separately.</p>
           <label class="setting"><span>Anti-aliasing</span>
             <select id="set-aa">
               <option value="original">Original</option>
@@ -274,6 +275,7 @@
           <label class="setting"><span>Resolution</span>
             <select id="set-resolution">
               <option value="window">Window</option>
+              <option value="320p">320p</option>
               <option value="416p">416p</option>
               <option value="720p">720p</option>
               <option value="1080p">1080p</option>
@@ -281,7 +283,7 @@
               <option value="2160p">2160p</option>
             </select>
           </label>
-          <p class="setting-hint">Sets the game's render height. Window follows the browser view; larger sizes need more GPU power.</p>
+          <p class="setting-hint">Sets the game's render height. 320p uses the least GPU power; Window follows the browser view, and larger sizes need more power.</p>
           <label class="setting"><span>Fullscreen</span>
             <select id="set-fullscreen">
               <option value="off">Off</option>
