@@ -232,7 +232,7 @@
               <option value="custom">Custom</option>
             </select>
           </label>
-          <p class="setting-hint">Low power uses 320p, 30 FPS, no anti-aliasing, near detail, no shadows, and standard WebGPU limits. It is selected by default on a fresh Chromebook setup. Custom lets you adjust options separately.</p>
+          <p class="setting-hint">Low power uses 320p, 30 FPS, no anti-aliasing, very-near detail, no shadows, and standard WebGPU limits. It is selected by default on a fresh Chromebook setup. Custom lets you adjust options separately.</p>
           <label class="setting"><span>Anti-aliasing</span>
             <select id="set-aa">
               <option value="original">Original</option>
@@ -245,6 +245,7 @@
           <p class="setting-hint">Smooths jagged edges. Higher levels use more GPU power; Original uses the game's normal rendering.</p>
           <label class="setting"><span>Detail distance</span>
             <select id="set-detail">
+              <option value="very-near">Very near</option>
               <option value="near">Near</option>
               <option value="original">Original</option>
               <option value="far">Far</option>
@@ -252,7 +253,7 @@
               <option value="maximum">Maximum</option>
             </select>
           </label>
-          <p class="setting-hint">Sets how far level details remain visible. Farther settings can cost more performance.</p>
+          <p class="setting-hint">Controls how soon distant world geometry switches to simpler models. Very near lowers GPU work most; higher distances show more detail.</p>
           <label class="setting"><span>Texture filtering</span>
             <select id="set-textures">
               <option value="original">Original</option>

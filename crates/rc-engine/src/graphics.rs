@@ -7,7 +7,7 @@
 //! | [`AntiAliasing`] | Original (the game's own softening passes: the AA blit and the display copy), Off, 2x / 4x / 8x multisampling | crate::aa_blit, crate::render_settings (the samples) |
 //! | [`Hud`] | Original (the 512×416 HUD scaled up smoothly, as the TV showed it), Sharp pixels | crate::hud_render composite |
 //! | [`Textures`] | Original (the GS mip rule, one level per pixel), Smooth (blended levels), Sharp (the GPU's own choice, anisotropic) | the world shaders, through crate::game_camera's shared fog buffer |
-//! | [`Detail`] | Near (×0.5, lower than the game's), Original (the game's LOD distances), Far (×2), Farther (×4), Maximum (the full model whenever it is drawn) | crate::tfrag_lod, crate::tie_lod, crate::moby_render, crate::shrub_render (drawing only: the game logic keeps its own decisions) |
+//! | [`Detail`] | Very near (×0.25), Near (×0.5, lower than the game's), Original (the game's LOD distances), Far (×2), Farther (×4), Maximum (the full model whenever it is drawn) | crate::tfrag_lod, crate::tie_lod, crate::moby_render, crate::shrub_render (drawing only: the game logic keeps its own decisions) |
 //!
 //! Persisted in the port settings file (`crate::render_settings::save_key`); `RC_HUD`-style switches are not used here
 //! (`RC_HUD=0` already hides the HUD): `RC_GFX_ANTI_ALIASING`, `RC_GFX_HUD`, `RC_GFX_TEXTURES`, `RC_GFX_DETAIL` (the
@@ -124,6 +124,8 @@ impl GfxOption for Textures {
 /// How far away models keep their full detail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Detail {
+    /// Much lower than the game's: switch to lower LODs and cull distant geometry sooner.
+    VeryNear,
     /// Lower than the game's: full-detail models drop to their lower LODs sooner.
     Near,
     #[default]
@@ -134,10 +136,11 @@ pub enum Detail {
 }
 
 impl Detail {
-    /// The factor on the game's LOD distances. Near: half the game's distances (a lower setting); Maximum: far past
+    /// The factor on the game's LOD distances. VeryNear: a quarter, Near: half (lower settings); Maximum: far past
     /// every draw distance (the largest is 720 units), finite so the morph ramps stay defined.
     pub fn lod_scale(self) -> f32 {
         match self {
+            Detail::VeryNear => 0.25,
             Detail::Near => 0.5,
             Detail::Original => 1.0,
             Detail::Far => 2.0,
@@ -148,10 +151,11 @@ impl Detail {
 }
 
 impl GfxOption for Detail {
-    const ALL: &'static [Self] = &[Detail::Original, Detail::Near, Detail::Far, Detail::Farther, Detail::Maximum];
+    const ALL: &'static [Self] = &[Detail::Original, Detail::VeryNear, Detail::Near, Detail::Far, Detail::Farther, Detail::Maximum];
     const KEY: &'static str = "detail";
     fn key(self) -> &'static str {
         match self {
+            Detail::VeryNear => "very-near",
             Detail::Near => "near",
             Detail::Original => "original",
             Detail::Far => "far",

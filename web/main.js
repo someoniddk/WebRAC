@@ -547,7 +547,7 @@ const STORAGE_KEY = "rerac.launcher.settings.v1";
 const IS_CHROMEBOOK = /\bCrOS\b/i.test(navigator.userAgent);
 const LOW_POWER_PROFILE = Object.freeze({
   aa: "off",
-  detail: "near",
+  detail: "very-near",
   textures: "original",
   hud: "original",
   shadows: "off",
@@ -587,7 +587,7 @@ const PRESETS = Object.freeze({
 const ALLOWED = Object.freeze({
   preset: ["original", "performance", "low-power", "enhanced", "maximum", "custom"],
   aa: ["original", "off", "2x", "4x", "8x"],
-  detail: ["near", "original", "far", "farther", "maximum"],
+  detail: ["very-near", "near", "original", "far", "farther", "maximum"],
   textures: ["original", "smooth", "sharp"],
   hud: ["original", "sharp"],
   shadows: ["on", "off"],
@@ -635,7 +635,12 @@ function sanitizeSettings(s) {
 function loadSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return sanitizeSettings(JSON.parse(raw));
+    if (raw) {
+      const loaded = sanitizeSettings(JSON.parse(raw));
+      // Existing Chromebook profile saves predate the more aggressive Very near option.
+      if (loaded.preset === "low-power" && loaded.detail === "near") loaded.detail = LOW_POWER_PROFILE.detail;
+      return loaded;
+    }
   } catch (e) {
     console.warn("settings: could not read localStorage", e);
   }
@@ -1181,7 +1186,10 @@ function showRendererFailure() {
   if (window.__rerac.failed) return;
   fail(new Error("WebGPU rendering stopped."));
   status.querySelector("h1").textContent = "WebRAC stopped rendering";
-  statusText.textContent = "The graphics renderer stopped. The error details below can help identify the Chromebook GPU issue.";
+  const deviceLost = window.__reracLogs.some((entry) => /Caught DeviceLost|renderer stopped after DeviceLost/i.test(entry.text));
+  statusText.textContent = deviceLost
+    ? "The graphics driver reset while submitting a frame. Use the Chromebook / Low power profile, then restart the game. Save a diagnostic report if it happens again."
+    : "The graphics renderer stopped. The error details below can help identify the Chromebook GPU issue.";
   statusLog.textContent = window.__reracLogs
     .filter((entry) => entry.level === "error" || /renderer|device|adapter|wgpu/i.test(entry.text))
     .slice(-40)

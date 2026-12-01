@@ -293,8 +293,7 @@ fn run() -> anyhow::Result<()> {
     .add_systems(level_switch::LevelStartup, setup)
     .add_systems(Update, report_fps);
     #[cfg(target_arch = "wasm32")]
-    app.insert_resource(WebGpuRecoveryAttempts::default())
-        .insert_resource(RenderErrorHandler(handle_webgpu_render_error));
+    app.insert_resource(RenderErrorHandler(handle_webgpu_render_error));
     if rac2 && rac2::requested() { app.add_plugins(rac2::FrontEndPlugin::new(&root)?); }
     if rac2 { app.add_plugins(rac2_play::Rac2PlayPlugin); }
     // RC_RENDER_DIAG=1: Bevy's per-pass render timings (CPU only on Metal) and the views rendered, logged every 5 s.
@@ -331,22 +330,15 @@ fn standard_webgpu_settings() -> WgpuSettings {
     settings
 }
 
-#[cfg(target_arch = "wasm32")]
-#[derive(Resource, Default)]
-struct WebGpuRecoveryAttempts(u8);
-
-/// Recover one WebGPU device loss. Repeated loss or a validation/memory error stops cleanly and is shown by the page.
+/// Stop cleanly on a WebGPU error. Bevy's render-world-only mesh and image assets are discarded after upload, so
+/// recreating the device in place would leave handles bound to the old device and produce a second validation failure.
 #[cfg(target_arch = "wasm32")]
 fn handle_webgpu_render_error(error: &RenderError, main_world: &mut World, _: &mut World) -> RenderErrorPolicy {
     if error.ty == ErrorType::DeviceLost {
-        let mut attempts = main_world.resource_mut::<WebGpuRecoveryAttempts>();
-        if attempts.0 == 0 {
-            attempts.0 = 1;
-            bevy::log::warn!("WebRAC: WebGPU device lost; retrying once with standard features and low-memory allocation");
-            return RenderErrorPolicy::Recover(RenderCreation::Automatic(Box::new(standard_webgpu_settings())));
-        }
+        bevy::log::error!("WebRAC: WebGPU device lost; stopping before stale GPU assets can be reused");
+    } else {
+        bevy::log::error!("WebRAC: renderer stopped after {:?}: {}", error.ty, error.description);
     }
-    bevy::log::error!("WebRAC: renderer stopped after {:?}: {}", error.ty, error.description);
     main_world.write_message(AppExit::error());
     RenderErrorPolicy::StopRendering
 }
