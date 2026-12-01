@@ -552,6 +552,7 @@ const LOW_POWER_PROFILE = Object.freeze({
   fpsLimit: "30",
   culling: "on",
   lowLatency: "off",
+  webGpuMode: "standard",
 });
 const DEFAULTS = Object.freeze({
   preset: "original",
@@ -566,6 +567,7 @@ const DEFAULTS = Object.freeze({
   fpsLimit: "60",
   culling: "on",
   lowLatency: "off",
+  webGpuMode: "auto",
   mouseEnabled: "on",
   mouseSensitivity: "1",
   startMode: "front-end",
@@ -592,6 +594,7 @@ const ALLOWED = Object.freeze({
   fpsLimit: ["0", "30", "60", "80", "100", "120", "144", "165", "200", "240", "300", "360", "480"],
   culling: ["on", "off"],
   lowLatency: ["off", "on"],
+  webGpuMode: ["auto", "standard"],
   mouseEnabled: ["on", "off"],
   mouseSensitivity: ["0.5", "0.75", "1", "1.25", "1.5", "2", "3", "4"],
   startMode: ["front-end", "level"],
@@ -610,6 +613,7 @@ const controls = {
   fpsLimit: document.getElementById("set-fps-limit"),
   culling: document.getElementById("set-culling"),
   lowLatency: document.getElementById("set-low-latency"),
+  webGpuMode: document.getElementById("set-webgpu-mode"),
   mouseEnabled: document.getElementById("set-mouse-enabled"),
   mouseSensitivity: document.getElementById("set-mouse-sensitivity"),
   startMode: document.getElementById("set-start-mode"),
@@ -730,6 +734,7 @@ function applySettingsToEngine() {
   set("RC_FPS_LIMIT", settings.fpsLimit);
   set("RC_OCCL", settings.culling === "on" ? "2" : "0");
   set("RC_LOW_LATENCY", settings.lowLatency === "on" ? "1" : "0");
+  set("RC_WEBGPU_MODE", settings.webGpuMode);
   set("RC_MOUSE_ENABLED", settings.mouseEnabled === "on" ? "1" : "0");
   set("RC_MOUSE_SENSITIVITY", settings.mouseSensitivity);
   set("RC_MODERN_CONTROLS", "0");
@@ -885,8 +890,12 @@ for (const level of ["log", "warn", "error", "info"]) {
   const original = console[level].bind(console);
   console[level] = (...args) => {
     try {
-      window.__reracLogs.push({ level, t: Date.now(), text: args.map(String).join(" ") });
+      const text = args.map(String).join(" ");
+      window.__reracLogs.push({ level, t: Date.now(), text });
       if (window.__reracLogs.length > 2000) window.__reracLogs.shift();
+      if (level === "error" && /Caught rendering error|Quitting the application due to .*RenderError|WebRAC: renderer stopped/i.test(text)) {
+        setTimeout(showRendererFailure, 0);
+      }
     } catch {}
     original(...args);
   };
@@ -928,6 +937,18 @@ function fail(err) {
   statusLog.textContent = String(err && err.stack ? err.stack : err);
   hint.classList.remove("show");
   clearTimeout(hintTimer);
+}
+
+function showRendererFailure() {
+  if (window.__rerac.failed) return;
+  fail(new Error("WebGPU rendering stopped."));
+  status.querySelector("h1").textContent = "WebRAC stopped rendering";
+  statusText.textContent = "The graphics renderer stopped. The error details below can help identify the Chromebook GPU issue.";
+  statusLog.textContent = window.__reracLogs
+    .filter((entry) => entry.level === "error" || /renderer|device|adapter|wgpu/i.test(entry.text))
+    .slice(-40)
+    .map((entry) => entry.text)
+    .join("\n");
 }
 
 let bytesServed = 0;

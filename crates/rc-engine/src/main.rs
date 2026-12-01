@@ -117,7 +117,10 @@ mod world_lights;
 
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
+use bevy::render::settings::{MemoryHints, PowerPreference, RenderCreation, WgpuFeatures, WgpuSettings, WgpuSettingsPriority};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+#[cfg(target_arch = "wasm32")]
+use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -155,6 +158,7 @@ fn run() -> anyhow::Result<()> {
     let rac2 = disc_source::game(&root) == disc_source::Game::Rac2;
     let index = level_load::level_index();
     let low_latency = crate::web::var("RC_LOW_LATENCY").is_some_and(|v| v.trim() == "1");
+    let webgpu_compat = crate::web::var("RC_WEBGPU_MODE").is_some_and(|v| v.trim() == "standard");
     // The one level load (the boot's and every runtime level change's, crate::level_switch): the level data, the loader's
     // ship and the load-time update pass (crate::moby_spawn; RC_SPAWN_RULES=0 skips it), the fog zones and the
     // underwater test (crate::fog_state).
@@ -173,7 +177,12 @@ fn run() -> anyhow::Result<()> {
     println!("{}", fly_cam::CONTROLS);
 
     let mut app = App::new();
+    let gpu_settings = if webgpu_compat { standard_webgpu_settings() } else { WgpuSettings::default() };
     let default_plugins = DefaultPlugins
+            .set(bevy::render::RenderPlugin {
+                render_creation: RenderCreation::Automatic(Box::new(gpu_settings)),
+                ..default()
+            })
             .set(WindowPlugin {
                 // 4:3, as the TV showed the 512x416 GS draw buffer (crate::display; docs/plan/render_pipeline.md).
                 primary_window: Some(Window {
@@ -283,6 +292,9 @@ fn run() -> anyhow::Result<()> {
     .add_systems(Startup, setup_camera)
     .add_systems(level_switch::LevelStartup, setup)
     .add_systems(Update, report_fps);
+    #[cfg(target_arch = "wasm32")]
+    app.insert_resource(WebGpuRecoveryAttempts::default())
+        .insert_resource(RenderErrorHandler(handle_webgpu_render_error));
     if rac2 && rac2::requested() { app.add_plugins(rac2::FrontEndPlugin::new(&root)?); }
     if rac2 { app.add_plugins(rac2_play::Rac2PlayPlugin); }
     // RC_RENDER_DIAG=1: Bevy's per-pass render timings (CPU only on Metal) and the views rendered, logged every 5 s.
@@ -306,6 +318,38 @@ fn run() -> anyhow::Result<()> {
 }
 
 fn ms(d: Duration) -> f64 { d.as_secs_f64() * 1e3 }
+
+/// The Chromebook profile stays within standard WebGPU features and limits. This avoids depending on optional
+/// adapter-specific features advertised by older integrated GPUs.
+fn standard_webgpu_settings() -> WgpuSettings {
+    let mut settings = WgpuSettings::default();
+    settings.priority = WgpuSettingsPriority::WebGPU;
+    settings.features = WgpuFeatures::empty();
+    settings.disabled_features = Some(WgpuFeatures::all());
+    settings.power_preference = PowerPreference::LowPower;
+    settings.memory_hints = MemoryHints::MemoryUsage;
+    settings
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Resource, Default)]
+struct WebGpuRecoveryAttempts(u8);
+
+/// Recover one WebGPU device loss. Repeated loss or a validation/memory error stops cleanly and is shown by the page.
+#[cfg(target_arch = "wasm32")]
+fn handle_webgpu_render_error(error: &RenderError, main_world: &mut World, _: &mut World) -> RenderErrorPolicy {
+    if error.ty == ErrorType::DeviceLost {
+        let mut attempts = main_world.resource_mut::<WebGpuRecoveryAttempts>();
+        if attempts.0 == 0 {
+            attempts.0 = 1;
+            bevy::log::warn!("WebRAC: WebGPU device lost; retrying once with standard features and low-memory allocation");
+            return RenderErrorPolicy::Recover(RenderCreation::Automatic(Box::new(standard_webgpu_settings())));
+        }
+    }
+    bevy::log::error!("WebRAC: renderer stopped after {:?}: {}", error.ty, error.description);
+    main_world.write_message(AppExit::error());
+    RenderErrorPolicy::StopRendering
+}
 
 /// The shader folder: `assets/` next to the executable (a packaged version, `tools/package`), or
 /// `../Resources/assets` inside a macOS `.app`; otherwise the repo's `crates/rc-engine/assets` (`cargo dev`,
