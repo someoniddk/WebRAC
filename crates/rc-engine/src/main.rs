@@ -379,14 +379,16 @@ pub(crate) fn asset_dir() -> String {
 
 fn setup(
     mut commands: Commands,
-    level: Res<Level>,
+    mut level: ResMut<Level>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<TfragMaterial>>,
     mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
 ) {
-    let level = &level.0;
+    let level = &mut level.0;
     let s = tfrag_render::spawn_tfrags(&mut commands, level, &mut meshes, &mut images, &mut materials, &mut buffers);
+    let released_mip_bytes = level.tfrag_lod.discard_mips();
+    println!("tfrags: released {} MiB of decoded mip data after creating image assets", released_mip_bytes / (1024 * 1024));
     println!(
         "tfrags: {} tfrags, {} LOD-0 triangles, {} vertices, {} meshes ({} with the GS alpha-test split), {} images; mesh build {:.1} ms, asset upload {:.1} ms; vertex AABB {:.1?} .. {:.1?}",
         s.tfrags, s.triangles, s.vertices, s.meshes, s.blended_meshes, s.images, ms(s.mesh_build), ms(s.upload), s.min, s.max

@@ -39,6 +39,17 @@ pub struct TfragLodData {
     pub mips: Vec<Option<Vec<Texture>>>,
 }
 
+impl TfragLodData {
+    /// Drop the decoded CPU copies after their mip chains have been copied into render image assets.
+    /// Returns the texture pixel capacity released to the allocator; WebAssembly memory itself cannot shrink.
+    pub fn discard_mips(&mut self) -> usize {
+        let mips = std::mem::take(&mut self.mips);
+        let released_bytes = mips.iter().flatten().flatten().map(|texture| texture.rgba.capacity()).sum();
+        drop(mips);
+        released_bytes
+    }
+}
+
 /// Reads the block header and decodes every tfrag texture's mip chain (`texture::decode_tfrag_mip_levels`).
 pub fn load(core: &LevelCore, core_data: &[u8], gs_ram: &[u8]) -> Result<TfragLodData> {
     let block = tfrag::parse_tfrag_block_header(tfrag::tfrag_block(core, core_data)?)?;

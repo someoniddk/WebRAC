@@ -65,7 +65,8 @@ pub fn load(root: &Path, index: u32) -> Result<LoadedLevel> {
     let tfrags = tfrag::parse_level_tfrags(&core, &core_data).context("parsing tfrags")?;
     t.parse_tfrags = t0.elapsed();
     let t0 = Instant::now();
-    let textures = texture::parse_textures(&core, &core_data, gs_ram).context("decoding textures")?;
+    // Tfrag mip levels are decoded separately below; don't keep a duplicate level-0 image for every tfrag.
+    let textures = texture::parse_textures_without_tfrags(&core, &core_data, gs_ram).context("decoding textures")?;
     t.parse_textures = t0.elapsed();
     let tfrag_lod = crate::tfrag_lod::load(&core, &core_data, gs_ram)?;
 

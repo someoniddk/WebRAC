@@ -144,6 +144,17 @@ pub fn billboard_image<'a>(gs_ram: &'a [u8], b: &ShrubBillboardInfo) -> Result<I
 /// Entries with non-positive size or negative offsets are skipped; any other
 /// entry that does not decode is an error (none do on the retail disc).
 pub fn parse_textures(core: &LevelCore, core_data: &[u8], gs_ram: &[u8]) -> Result<Vec<LevelTexture>> {
+    parse_textures_inner(core, core_data, gs_ram, true)
+}
+
+/// Decodes the moby, tie, shrub and billboard textures but leaves tfrags to
+/// [`decode_tfrag_mip_levels`]. The renderer stores those full mip chains separately,
+/// so decoding their level-0 images here would keep a second copy in memory.
+pub fn parse_textures_without_tfrags(core: &LevelCore, core_data: &[u8], gs_ram: &[u8]) -> Result<Vec<LevelTexture>> {
+    parse_textures_inner(core, core_data, gs_ram, false)
+}
+
+fn parse_textures_inner(core: &LevelCore, core_data: &[u8], gs_ram: &[u8], include_tfrags: bool) -> Result<Vec<LevelTexture>> {
     let Some(blk) = core.blocks.iter().find(|b| b.name == "textures") else { return invalid("level core has no textures block"); };
     let tex = Buf(core_data).sub(blk.offset, blk.size, "textures block")?;
     let gs = Buf(gs_ram);
@@ -155,6 +166,7 @@ pub fn parse_textures(core: &LevelCore, core_data: &[u8], gs_ram: &[u8]) -> Resu
         (TextureTable::Shrub, &core.shrub_textures),
     ];
     for (table, entries) in tables {
+        if table == TextureTable::Tfrag && !include_tfrags { continue; }
         for (index, e) in entries.iter().enumerate() {
             if e.width <= 0 || e.height <= 0 || e.data_offset < 0 || e.palette < 0 { continue; }
             let texture = entry_image_in(tex, gs, e)?.decode()?;

@@ -77,7 +77,8 @@ pub fn load(root: &std::path::Path) -> anyhow::Result<TitleData> {
         let table = tfrag_light::NormalTable::from_elf(&elf, tfrag_light::BOOT_NORMAL_TABLE_VADDR).context("the normal table")?;
         for t in tfrags.iter_mut() { t.rgba = tfrag_light::light_tfrag(t, &bank, &table, None); }
     }
-    let textures = texture::parse_textures(core, data, gs).context("title textures")?;
+    // Tfrag mip levels are decoded separately below; don't keep a duplicate level-0 image for every tfrag.
+    let textures = texture::parse_textures_without_tfrags(core, data, gs).context("title textures")?;
     let tfrag_lod = crate::tfrag_lod::load(core, data, gs)?;
     let fog = crate::game_camera::LevelFog::parse(gameplay).context("title level settings")?;
     let background = crate::game_camera::level_background(gameplay).context("title level settings")?;
@@ -302,6 +303,8 @@ fn spawn(
     let lv = &mut d.level;
     let world = RenderLayers::layer(TITLE_LAYER);
     let t = crate::tfrag_render::spawn_tfrags_on(&mut commands, lv, &mut meshes, &mut images, &mut tfrag_mats, &mut buffers, Some(&world));
+    let released_mip_bytes = lv.tfrag_lod.discard_mips();
+    println!("title world: released {} MiB of decoded tfrag mip data after creating image assets", released_mip_bytes / (1024 * 1024));
     let ties = crate::tie_render::spawn_ties_layered(&mut commands, lv, &mut meshes, &mut images, &mut tie_mats, &mut buffers, &world);
     let shrubs = crate::shrub_render::spawn_shrubs_layered(&mut commands, lv, &mut meshes, &mut images, &mut shrub_mats, &mut buffers, &world);
     crate::shrub_billboard::spawn_billboards(&mut commands, lv, &mut meshes, &mut images, &mut bb_mats, &mut buffers, Some(&world));
