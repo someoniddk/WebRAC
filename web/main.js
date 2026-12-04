@@ -1096,6 +1096,10 @@ function collectSystemDiagnostics() {
       canvas: canvas ? { width: canvas.width, height: canvas.height, cssWidth: Math.round(canvas.getBoundingClientRect().width), cssHeight: Math.round(canvas.getBoundingClientRect().height) } : null,
       wasmStreamingResponseSupported: typeof WebAssembly.instantiateStreaming === "function",
       gzipDecompressionSupported: typeof DecompressionStream === "function",
+      wasmMemory: window.__reracWasmMemory || {
+        available: false,
+        reason: "The engine memory has not been initialized or could not be sampled.",
+      },
     },
   };
 }
@@ -1182,6 +1186,48 @@ async function loadPagesEngineWasm() {
   const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
   // Stream the 131 MiB engine binary into WebAssembly instead of also allocating it as one large JS buffer.
   return new Response(stream, { headers: { "Content-Type": "application/wasm" } });
+}
+
+function startWasmMemorySampling(memory) {
+  if (!(memory instanceof WebAssembly.Memory)) {
+    window.__reracWasmMemory = { available: false, reason: "The initialized engine did not expose WebAssembly.Memory." };
+    return;
+  }
+  if (window.__reracWasmMemoryTimer) clearInterval(window.__reracWasmMemoryTimer);
+  let firstObservedBytes = null;
+  let peakBytes = 0;
+  let growthEvents = 0;
+  let previousBytes = 0;
+  let sampleCount = 0;
+  const sample = () => {
+    try {
+      const currentBytes = memory.buffer.byteLength;
+      if (firstObservedBytes === null) firstObservedBytes = currentBytes;
+      if (previousBytes && currentBytes > previousBytes) growthEvents += 1;
+      previousBytes = currentBytes;
+      peakBytes = Math.max(peakBytes, currentBytes);
+      sampleCount += 1;
+      window.__reracWasmMemory = {
+        available: true,
+        measurement: "WebAssembly linear-memory capacity; this is allocated capacity, not live Rust object usage.",
+        firstObservedBytes,
+        currentBytes,
+        peakBytes,
+        growthEvents,
+        sampleCount,
+        lastSampleAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      window.__reracWasmMemory = {
+        available: false,
+        reason: `WebAssembly memory sampling failed: ${error instanceof Error ? error.message : String(error)}`,
+        sampleCount,
+      };
+    }
+  };
+  sample();
+  window.__reracWasmMemoryTimer = setInterval(sample, 1000);
+  window.addEventListener("beforeunload", () => clearInterval(window.__reracWasmMemoryTimer), { once: true });
 }
 
 function fail(err) {
@@ -1346,7 +1392,8 @@ async function startGame() {
     const { default: init } = await import("./pkg/rerac.js");
     setStatus("Starting the engine…", 0.2);
     const engineWasm = await loadPagesEngineWasm();
-    await init({ module_or_path: engineWasm });
+    const engineExports = await init({ module_or_path: engineWasm });
+    startWasmMemorySampling(engineExports?.memory);
     window.__rerac.started = true;
     // `main` runs at wasm start (wasm-bindgen's generated start calls it); the event loop takes over.
     const hide = () => { status.classList.add("hidden"); showHint(9); };
